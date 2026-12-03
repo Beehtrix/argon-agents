@@ -2,7 +2,9 @@
 
 import json
 
-from argon_agents import ArgonClient
+import pytest
+
+from argon_agents import ArgonClient, ArgonError
 
 
 class _Response:
@@ -100,3 +102,20 @@ def test_entries_honours_explicit_to_lsn():
     client, urls = _paged_client([{"entries": [{"lsn": 9}], "has_more": False}])
     client.entries("p", "b", to_lsn=9)
     assert "to_lsn=9" in urls[0]
+
+
+def test_entries_rejects_a_page_that_does_not_advance():
+    page = {"entries": [{"lsn": 9}, {"lsn": 8}], "has_more": True}
+    client = ArgonClient("http://argon.test")
+    urls = []
+
+    def request(method, url, json=None, timeout=None):
+        urls.append(url)
+        if len(urls) > 10:  # bound so a regression fails instead of hanging
+            raise AssertionError("entries() kept paging a repeated page")
+        return _Response(page, 200)
+
+    client._session.request = request
+    with pytest.raises(ArgonError, match="did not advance"):
+        client.entries("p", "b")
+    assert len(urls) == 2

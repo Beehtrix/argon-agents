@@ -239,7 +239,12 @@ class ArgonClient:
             out.extend(page)
             if not body.get("has_more") or not page:
                 return out
-            upper = min(e["lsn"] for e in page) - 1
+            next_upper = min(e["lsn"] for e in page) - 1
+            if upper is not None and next_upper >= upper:
+                raise ArgonError(
+                    200, f"entries pagination did not advance past to_lsn={upper}"
+                )
+            upper = next_upper
 
     def release(self, project: str, branch: str) -> None:
         """Stop writers before calling: capture is drained before release."""
