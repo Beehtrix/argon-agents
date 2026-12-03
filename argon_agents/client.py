@@ -12,7 +12,7 @@ from __future__ import annotations
 import datetime
 from dataclasses import dataclass, field
 from typing import Any, Optional
-from urllib.parse import urlencode
+from urllib.parse import quote, urlencode
 
 import requests
 
@@ -36,6 +36,12 @@ class ArgonClient:
             self._session.headers["Authorization"] = f"Bearer {token}"
 
     # -- plumbing ---------------------------------------------------------
+
+    @staticmethod
+    def _seg(*segments: str) -> tuple[str, ...]:
+        """Percent-encode URL path segments so names holding ``#``, ``/``,
+        ``?`` or spaces stay inside their own segment."""
+        return tuple(quote(segment, safe="") for segment in segments)
 
     def _call(self, method: str, path: str, json: Optional[dict] = None) -> dict:
         response = self._session.request(
@@ -186,6 +192,7 @@ class ArgonClient:
     def branch_from_pin(self, project: str, pin: str, name: str) -> dict:
         """Create a branch that starts at exactly the pinned state. Unlike
         :meth:`sandbox_from_pin` it has no TTL. Returns the branch."""
+        project, pin = self._seg(project, pin)
         return self._call("POST", f"/projects/{project}/pins/{pin}/branches", {"name": name})
 
     # -- diff / merge / undo ------------------------------------------------
@@ -203,6 +210,7 @@ class ArgonClient:
 
     def merge_plan(self, plan_id: str) -> dict:
         """One merge plan, including its ``status``, ``changes`` and ``conflicts``."""
+        (plan_id,) = self._seg(plan_id)
         return self._call("GET", f"/merge-plans/{plan_id}")
 
     def merge_apply(self, plan_id: str, strategy: Optional[str] = None) -> dict:
@@ -262,6 +270,7 @@ class ArgonClient:
             raise ValueError("skip and limit need a collection")
         params = {"lsn": lsn, "collection": collection, "skip": skip, "limit": limit}
         query = urlencode({k: v for k, v in params.items() if v is not None})
+        project, branch = self._seg(project, branch)
         path = f"/projects/{project}/branches/{branch}/time-travel/query"
         return self._call("GET", f"{path}?{query}" if query else path)
 

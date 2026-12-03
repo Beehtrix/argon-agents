@@ -224,3 +224,23 @@ def test_merge_plan_gets_one_plan():
     client, sent = _client({"id": "mp1", "status": "pending"})
     assert client.merge_plan("mp1")["status"] == "pending"
     assert sent == [("GET", "http://argon.test/api/v1/merge-plans/mp1", {})]
+
+
+def test_branch_from_pin_encodes_path_segments():
+    client, sent = _client({"name": "b2"})
+    client.branch_from_pin("my/proj", "eval#1", "b2")
+    client.branch_from_pin("my proj", "a b", "b2")
+    assert sent[0][1] == "http://argon.test/api/v1/projects/my%2Fproj/pins/eval%231/branches"
+    assert sent[1][1] == "http://argon.test/api/v1/projects/my%20proj/pins/a%20b/branches"
+
+
+def test_time_travel_query_encodes_path_segments():
+    client, sent = _client({"lsn": 4, "collections": {}})
+    client.time_travel_query("p#1", "feat/x y")
+    assert sent[0][1] == "http://argon.test/api/v1/projects/p%231/branches/feat%2Fx%20y/time-travel/query"
+
+
+def test_merge_plan_encodes_plan_id():
+    client, sent = _client({"id": "a/b", "status": "pending"})
+    client.merge_plan("a/b#1")
+    assert sent[0][1] == "http://argon.test/api/v1/merge-plans/a%2Fb%231"
