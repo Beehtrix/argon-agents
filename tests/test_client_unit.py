@@ -5,6 +5,7 @@ import json
 import pytest
 
 from argon_agents import ArgonClient, ArgonError
+from argon_agents.client import Sandbox
 
 
 class _Response:
@@ -58,6 +59,47 @@ def test_older_engines_report_no_indexes():
     sandbox = client.sandbox_from_pin("p", "pin")
     assert sandbox.indexes == 0
     assert sandbox.index_notes == []
+
+
+def test_list_sandboxes_sends_get_and_unwraps_list():
+    client, sent = _client({"sandboxes": [{"branch": {"name": "sb"}}]})
+    assert client.list_sandboxes("p") == [{"branch": {"name": "sb"}}]
+    assert sent == [("GET", "http://argon.test/api/v1/projects/p/sandboxes", {})]
+
+
+def test_list_sandboxes_treats_null_as_empty():
+    client, _ = _client({"sandboxes": None})
+    assert client.list_sandboxes("p") == []
+
+
+def test_extend_sandbox_sends_ttl_minutes():
+    client, sent = _client({"expires_at": "2026-12-01T00:00:00Z"})
+    assert client.extend_sandbox("p", "sb", 30) == {"expires_at": "2026-12-01T00:00:00Z"}
+    assert sent == [
+        ("POST", "http://argon.test/api/v1/projects/p/sandboxes/sb/extend", {"ttl_minutes": 30})
+    ]
+
+
+def test_keep_sandbox_posts_to_keep():
+    client, sent = _client({"kept": True})
+    assert client.keep_sandbox("p", "sb") == {"kept": True}
+    assert sent == [("POST", "http://argon.test/api/v1/projects/p/sandboxes/sb/keep", {})]
+
+
+def test_sandbox_extend_updates_expiry_and_keep_calls_client():
+    client, sent = _client(REPLY)
+    sandbox = client.create_sandbox("p")
+    sent.clear()
+    client._session.request = lambda method, url, json=None, timeout=None: (
+        sent.append((method, url, json)) or _Response({"expires_at": "2027-01-01T00:00:00Z", "kept": True})
+    )
+    sandbox.extend(15)
+    assert sandbox.expires_at == "2027-01-01T00:00:00Z"
+    assert sandbox.keep() == {"expires_at": "2027-01-01T00:00:00Z", "kept": True}
+    assert [(m, u.rsplit("/", 1)[1], j) for m, u, j in sent] == [
+        ("POST", "extend", {"ttl_minutes": 15}),
+        ("POST", "keep", {}),
+    ]
 
 
 def _paged_client(pages):
@@ -119,3 +161,26 @@ def test_entries_rejects_a_page_that_does_not_advance():
     with pytest.raises(ArgonError, match="did not advance"):
         client.entries("p", "b")
     assert len(urls) == 2
+
+
+def test_sandbox_keep_clears_expiry_only_when_kept(monkeypatch):
+    client = ArgonClient("http://argon.test")
+    sandbox = Sandbox._from_response(client, "p", REPLY)
+    monkeypatch.setattr(client, "keep_sandbox", lambda p, b: {"kept": False})
+    sandbox.keep()
+    assert sandbox.expires_at == "2026-11-21T00:00:00Z"
+    assert sandbox.expires is not None
+
+    def boom(p, b):
+        raise RuntimeError("x")
+
+    monkeypatch.setattr(client, "keep_sandbox", boom)
+    with pytest.raises(RuntimeError):
+        sandbox.keep()
+    assert sandbox.expires_at == "2026-11-21T00:00:00Z"
+
+    monkeypatch.setattr(client, "keep_sandbox", lambda p, b: {"kept": True})
+    sandbox.keep()
+    assert sandbox.expires_at is None
+    assert sandbox.expires is None
+    assert "no expiry" in sandbox.keep_days_note()
