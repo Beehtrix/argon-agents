@@ -2,7 +2,9 @@
 
 import json
 
-from argon_agents import ArgonClient
+import pytest
+
+from argon_agents import ArgonClient, ArgonError
 
 
 class _Response:
@@ -56,3 +58,64 @@ def test_older_engines_report_no_indexes():
     sandbox = client.sandbox_from_pin("p", "pin")
     assert sandbox.indexes == 0
     assert sandbox.index_notes == []
+
+
+def _paged_client(pages):
+    client = ArgonClient("http://argon.test")
+    urls = []
+
+    def request(method, url, json=None, timeout=None):
+        urls.append(url)
+        return _Response(pages[len(urls) - 1], 200)
+
+    client._session.request = request
+    return client, urls
+
+
+PAGES = [
+    {"entries": [{"lsn": n} for n in range(700, 200, -1)], "has_more": True},
+    {"entries": [{"lsn": n} for n in range(200, 0, -1)], "has_more": False},
+]
+
+
+def test_entries_follows_has_more():
+    client, urls = _paged_client(PAGES)
+    got = client.entries("p", "b")
+    assert [e["lsn"] for e in got] == list(range(700, 0, -1))
+    assert len(urls) == 2
+    assert "to_lsn" not in urls[0]
+    assert "to_lsn=200" in urls[1]
+
+
+def test_entries_passes_filters_on_every_page():
+    client, urls = _paged_client(PAGES)
+    client.entries("p", "b", from_lsn=5, actor="agent:x", collection="orders")
+    assert len(urls) == 2
+    for url in urls:
+        assert "from_lsn=5" in url
+        assert "actor=agent%3Ax" in url
+        assert "collection=orders" in url
+    assert "to_lsn=200" in urls[1]
+
+
+def test_entries_honours_explicit_to_lsn():
+    client, urls = _paged_client([{"entries": [{"lsn": 9}], "has_more": False}])
+    client.entries("p", "b", to_lsn=9)
+    assert "to_lsn=9" in urls[0]
+
+
+def test_entries_rejects_a_page_that_does_not_advance():
+    page = {"entries": [{"lsn": 9}, {"lsn": 8}], "has_more": True}
+    client = ArgonClient("http://argon.test")
+    urls = []
+
+    def request(method, url, json=None, timeout=None):
+        urls.append(url)
+        if len(urls) > 10:  # bound so a regression fails instead of hanging
+            raise AssertionError("entries() kept paging a repeated page")
+        return _Response(page, 200)
+
+    client._session.request = request
+    with pytest.raises(ArgonError, match="did not advance"):
+        client.entries("p", "b")
+    assert len(urls) == 2

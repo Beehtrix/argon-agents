@@ -12,6 +12,7 @@ from __future__ import annotations
 import datetime
 from dataclasses import dataclass, field
 from typing import Any, Optional
+from urllib.parse import urlencode
 
 import requests
 
@@ -207,8 +208,43 @@ class ArgonClient:
     def time_travel_info(self, project: str, branch: str) -> dict:
         return self._call("GET", f"/projects/{project}/branches/{branch}/time-travel")
 
-    def entries(self, project: str, branch: str) -> list[dict]:
-        return self._call("GET", f"/projects/{project}/branches/{branch}/entries?limit=1000")["entries"]
+    def entries(
+        self,
+        project: str,
+        branch: str,
+        *,
+        from_lsn: Optional[int] = None,
+        to_lsn: Optional[int] = None,
+        actor: Optional[str] = None,
+        collection: Optional[str] = None,
+    ) -> list[dict]:
+        """History entries of a branch, newest first.
+
+        Follows the server's pages (it caps each at 500 entries) until
+        `has_more` is false, so the whole history, or the whole filtered
+        range, is returned."""
+        base = {"from_lsn": from_lsn, "actor": actor, "collection": collection}
+        upper = to_lsn
+        out: list[dict] = []
+        while True:
+            params = {k: v for k, v in base.items() if v is not None}
+            if upper is not None:
+                params["to_lsn"] = upper
+            params["limit"] = 500
+            body = self._call(
+                "GET",
+                f"/projects/{project}/branches/{branch}/entries?{urlencode(params)}",
+            )
+            page = body.get("entries") or []
+            out.extend(page)
+            if not body.get("has_more") or not page:
+                return out
+            next_upper = min(e["lsn"] for e in page) - 1
+            if upper is not None and next_upper >= upper:
+                raise ArgonError(
+                    200, f"entries pagination did not advance past to_lsn={upper}"
+                )
+            upper = next_upper
 
     def release(self, project: str, branch: str) -> None:
         """Stop writers before calling: capture is drained before release."""
