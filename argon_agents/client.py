@@ -119,6 +119,24 @@ class ArgonClient:
         resp = self._call("POST", f"/projects/{project}/sandboxes", body)
         return Sandbox._from_response(self, project, resp)
 
+    def list_sandboxes(self, project: str) -> list[dict]:
+        """Sandboxes of a project. Each item has a ``branch`` and, unless the
+        sandbox was created with ``credential=True``, a ``connection_string``.
+        Returns an empty list when there are none."""
+        return self._call("GET", f"/projects/{project}/sandboxes").get("sandboxes") or []
+
+    def extend_sandbox(self, project: str, branch: str, ttl_minutes: int) -> dict:
+        """Set a sandbox's TTL to ``ttl_minutes`` from now. Returns
+        ``{"expires_at": ...}``."""
+        return self._call(
+            "POST", f"/projects/{project}/sandboxes/{branch}/extend", {"ttl_minutes": ttl_minutes}
+        )
+
+    def keep_sandbox(self, project: str, branch: str) -> dict:
+        """Remove a sandbox's TTL so it is no longer swept. Returns
+        ``{"kept": True}``."""
+        return self._call("POST", f"/projects/{project}/sandboxes/{branch}/keep")
+
     # -- pins (reproducible eval datasets) -----------------------------------
 
     def create_pin(
@@ -311,6 +329,17 @@ class Sandbox:
         Use ArgonClient.merge_preview() and merge_apply() for separate review.
         """
         return self._client.merge(self.project, self.branch, strategy)
+
+    def extend(self, ttl_minutes: int) -> dict:
+        """Extend the TTL and update ``expires_at``. Returns the response."""
+        resp = self._client.extend_sandbox(self.project, self.branch, ttl_minutes)
+        if resp.get("expires_at"):
+            self.expires_at = resp["expires_at"]
+        return resp
+
+    def keep(self) -> dict:
+        """Remove the TTL so the sandbox is no longer swept."""
+        return self._client.keep_sandbox(self.project, self.branch)
 
     def keep_days_note(self) -> str:  # pragma: no cover - convenience only
         return f"expires {self.expires_at}"

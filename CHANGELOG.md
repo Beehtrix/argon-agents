@@ -6,6 +6,12 @@ described on [GitHub Releases](https://github.com/argon-lab/argon-agents/release
 
 ## [Unreleased]
 
+### Added
+
+- `ArgonClient.list_sandboxes()`, `extend_sandbox()` and `keep_sandbox()` wrap
+  `GET /sandboxes`, `POST /sandboxes/:b/extend` and `POST /sandboxes/:b/keep`.
+  `Sandbox.extend(ttl_minutes)` and `Sandbox.keep()` call them for one sandbox.
+
 ### Fixed
 
 - `ArgonClient.entries()` returned only the newest 500 entries of a branch

@@ -181,6 +181,18 @@ run = argon.sandbox_from_pin("my-project", "eval-v1", ttl_minutes=30)
 run.discard()          # the pin remains; fork it again while it exists
 ```
 
+## Managing sandboxes
+
+```python
+argon.list_sandboxes("my-project")                 # list of sandbox dicts
+sandbox.extend(30)                                 # TTL becomes 30 minutes from now
+sandbox.keep()                                     # remove the TTL; discard it yourself
+# Or by branch name: argon.extend_sandbox(project, branch, 30), argon.keep_sandbox(project, branch)
+```
+
+`list_sandboxes` omits `connection_string` for a sandbox created with
+`credential=True`.
+
 ## Tests
 
 ```bash

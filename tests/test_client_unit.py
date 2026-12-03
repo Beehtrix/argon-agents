@@ -60,6 +60,47 @@ def test_older_engines_report_no_indexes():
     assert sandbox.index_notes == []
 
 
+def test_list_sandboxes_sends_get_and_unwraps_list():
+    client, sent = _client({"sandboxes": [{"branch": {"name": "sb"}}]})
+    assert client.list_sandboxes("p") == [{"branch": {"name": "sb"}}]
+    assert sent == [("GET", "http://argon.test/api/v1/projects/p/sandboxes", {})]
+
+
+def test_list_sandboxes_treats_null_as_empty():
+    client, _ = _client({"sandboxes": None})
+    assert client.list_sandboxes("p") == []
+
+
+def test_extend_sandbox_sends_ttl_minutes():
+    client, sent = _client({"expires_at": "2026-12-01T00:00:00Z"})
+    assert client.extend_sandbox("p", "sb", 30) == {"expires_at": "2026-12-01T00:00:00Z"}
+    assert sent == [
+        ("POST", "http://argon.test/api/v1/projects/p/sandboxes/sb/extend", {"ttl_minutes": 30})
+    ]
+
+
+def test_keep_sandbox_posts_to_keep():
+    client, sent = _client({"kept": True})
+    assert client.keep_sandbox("p", "sb") == {"kept": True}
+    assert sent == [("POST", "http://argon.test/api/v1/projects/p/sandboxes/sb/keep", {})]
+
+
+def test_sandbox_extend_updates_expiry_and_keep_calls_client():
+    client, sent = _client(REPLY)
+    sandbox = client.create_sandbox("p")
+    sent.clear()
+    client._session.request = lambda method, url, json=None, timeout=None: (
+        sent.append((method, url, json)) or _Response({"expires_at": "2027-01-01T00:00:00Z", "kept": True})
+    )
+    sandbox.extend(15)
+    assert sandbox.expires_at == "2027-01-01T00:00:00Z"
+    assert sandbox.keep() == {"expires_at": "2027-01-01T00:00:00Z", "kept": True}
+    assert [(m, u.rsplit("/", 1)[1], j) for m, u, j in sent] == [
+        ("POST", "extend", {"ttl_minutes": 15}),
+        ("POST", "keep", {}),
+    ]
+
+
 def _paged_client(pages):
     client = ArgonClient("http://argon.test")
     urls = []
