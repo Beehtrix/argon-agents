@@ -285,7 +285,8 @@ class Sandbox:
     project: str
     branch: str
     connection_string: str
-    expires_at: str
+    #: ``None`` once the sandbox has been kept (no TTL).
+    expires_at: Optional[str]
     forked_from: str
     _client: ArgonClient = field(repr=False, default=None)
     #: Secondary indexes the checkout built (Argon 2.11.0 or later).
@@ -339,14 +340,22 @@ class Sandbox:
 
     def keep(self) -> dict:
         """Remove the TTL so the sandbox is no longer swept."""
-        return self._client.keep_sandbox(self.project, self.branch)
+        resp = self._client.keep_sandbox(self.project, self.branch)
+        if resp.get("kept"):
+            self.expires_at = None
+        return resp
 
     def keep_days_note(self) -> str:  # pragma: no cover - convenience only
+        if self.expires_at is None:
+            return "kept (no expiry)"
         return f"expires {self.expires_at}"
 
     def discard(self) -> None:
         self._client.delete_branch(self.project, self.branch)
 
     @property
-    def expires(self) -> datetime.datetime:
+    def expires(self) -> Optional[datetime.datetime]:
+        """Expiry time, or ``None`` if the sandbox was kept."""
+        if self.expires_at is None:
+            return None
         return datetime.datetime.fromisoformat(self.expires_at.replace("Z", "+00:00"))

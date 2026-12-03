@@ -5,6 +5,7 @@ import json
 import pytest
 
 from argon_agents import ArgonClient, ArgonError
+from argon_agents.client import Sandbox
 
 
 class _Response:
@@ -160,3 +161,26 @@ def test_entries_rejects_a_page_that_does_not_advance():
     with pytest.raises(ArgonError, match="did not advance"):
         client.entries("p", "b")
     assert len(urls) == 2
+
+
+def test_sandbox_keep_clears_expiry_only_when_kept(monkeypatch):
+    client = ArgonClient("http://argon.test")
+    sandbox = Sandbox._from_response(client, "p", REPLY)
+    monkeypatch.setattr(client, "keep_sandbox", lambda p, b: {"kept": False})
+    sandbox.keep()
+    assert sandbox.expires_at == "2026-11-21T00:00:00Z"
+    assert sandbox.expires is not None
+
+    def boom(p, b):
+        raise RuntimeError("x")
+
+    monkeypatch.setattr(client, "keep_sandbox", boom)
+    with pytest.raises(RuntimeError):
+        sandbox.keep()
+    assert sandbox.expires_at == "2026-11-21T00:00:00Z"
+
+    monkeypatch.setattr(client, "keep_sandbox", lambda p, b: {"kept": True})
+    sandbox.keep()
+    assert sandbox.expires_at is None
+    assert sandbox.expires is None
+    assert "no expiry" in sandbox.keep_days_note()
