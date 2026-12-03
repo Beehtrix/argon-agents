@@ -6,6 +6,13 @@ described on [GitHub Releases](https://github.com/argon-lab/argon-agents/release
 
 ## [Unreleased]
 
+### Fixed
+
+- `ArgonClient.entries()` returned only the newest 500 entries of a branch
+  and ignored `has_more`. It now follows the pages and returns the whole
+  history, newest first. It also accepts `from_lsn`, `to_lsn`, `actor` and
+  `collection` to filter on the server.
+
 ### Changed
 
 - Documentation: write-back to an imported source (including MongoDB Atlas)

@@ -56,3 +56,23 @@ def test_older_engines_report_no_indexes():
     sandbox = client.sandbox_from_pin("p", "pin")
     assert sandbox.indexes == 0
     assert sandbox.index_notes == []
+
+
+def test_entries_follows_has_more():
+    pages = [
+        {"entries": [{"lsn": n} for n in range(700, 200, -1)], "has_more": True},
+        {"entries": [{"lsn": n} for n in range(200, 0, -1)], "has_more": False},
+    ]
+    client = ArgonClient("http://argon.test")
+    urls = []
+
+    def request(method, url, json=None, timeout=None):
+        urls.append(url)
+        return _Response(pages[len(urls) - 1], 200)
+
+    client._session.request = request
+    got = client.entries("p", "b", actor="agent:x")
+    assert [e["lsn"] for e in got] == list(range(700, 0, -1))
+    assert len(urls) == 2
+    assert "to_lsn" not in urls[0]
+    assert "to_lsn=200" in urls[1] and "actor=agent%3Ax" in urls[1]
