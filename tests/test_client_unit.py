@@ -1,5 +1,6 @@
 """Unit tests that need no Argon stack."""
 
+import datetime
 import json
 
 import pytest
@@ -244,3 +245,23 @@ def test_merge_plan_encodes_plan_id():
     client, sent = _client({"id": "a/b", "status": "pending"})
     client.merge_plan("a/b#1")
     assert sent[0][1] == "http://argon.test/api/v1/merge-plans/a%2Fb%231"
+
+
+@pytest.mark.parametrize(("timestamp", "microsecond", "offset_hours"), [
+    ("2026-12-03T22:25:59.003670843Z", 3670, 0),
+    ("2026-12-03T22:25:59.003670Z", 3670, 0),
+    ("2026-12-03T22:25:59.0036Z", 3600, 0),
+    ("2026-12-03T22:25:59.1Z", 100000, 0),
+    ("2026-12-03T22:25:59Z", 0, 0),
+    ("2026-12-03T22:25:59.999999999-05:00", 999999, -5),
+])
+def test_sandbox_expires_parses_server_timestamp(timestamp, microsecond, offset_hours):
+    client, _ = _client({**REPLY, "expires_at": timestamp})
+    sandbox = client.create_sandbox("p")
+    expires = sandbox.expires
+    assert expires is not None
+    assert expires.isoformat() == datetime.datetime(
+        2026, 12, 3, 22, 25, 59, microsecond,
+        tzinfo=datetime.timezone(datetime.timedelta(hours=offset_hours)),
+    ).isoformat()
+    assert sandbox.expires_at == timestamp
