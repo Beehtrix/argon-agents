@@ -6,6 +6,15 @@ described on [GitHub Releases](https://github.com/argon-lab/argon-agents/release
 
 ## [Unreleased]
 
+### Added
+
+- `ArgonClient.undo()` accepts `merge_plan_id` to revert exactly what an
+  applied merge plan changed, the SDK equivalent of `argon undo --merge`.
+  `from_lsn` is now optional; mixing the plan form with `from_lsn`, `to_lsn`
+  or `actor`, or passing neither form, raises `ValueError` before a request
+  is sent, matching the server's 400
+  ([#45](https://github.com/argon-lab/argon-agents/issues/45)).
+
 ## [0.4.1] - 2026-12-07
 
 ### Fixed

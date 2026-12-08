@@ -265,3 +265,57 @@ def test_sandbox_expires_parses_server_timestamp(timestamp, microsecond, offset_
         tzinfo=datetime.timezone(datetime.timedelta(hours=offset_hours)),
     ).isoformat()
     assert sandbox.expires_at == timestamp
+
+def test_undo_by_merge_plan_sends_only_the_plan_id():
+    client, sent = _client({"undone": True})
+    assert client.undo("p", "main", merge_plan_id="plan_1") == {"undone": True}
+    assert sent == [
+        (
+            "POST",
+            "http://argon.test/api/v1/projects/p/branches/main/undo",
+            {"merge_plan_id": "plan_1", "dry_run": False},
+        )
+    ]
+
+
+def test_undo_by_merge_plan_can_be_a_dry_run():
+    client, sent = _client({"would_undo": 3})
+    client.undo("p", "main", dry_run=True, merge_plan_id="plan_1")
+    assert sent[0][2] == {"merge_plan_id": "plan_1", "dry_run": True}
+
+
+@pytest.mark.parametrize(
+    "kwargs",
+    [
+        {"from_lsn": 4},
+        {"to_lsn": 9},
+        {"actor": "agent"},
+        {"from_lsn": 4, "to_lsn": 9},
+    ],
+)
+def test_undo_by_merge_plan_rejects_a_range_or_actor(kwargs):
+    client, sent = _client({"undone": True})
+    with pytest.raises(ValueError, match="merge_plan_id cannot be combined"):
+        client.undo("p", "main", merge_plan_id="plan_1", **kwargs)
+    assert sent == []
+
+
+def test_undo_needs_a_plan_or_a_from_lsn():
+    client, sent = _client({"undone": True})
+    with pytest.raises(ValueError, match="either merge_plan_id or from_lsn is required"):
+        client.undo("p", "main")
+    with pytest.raises(ValueError, match="either merge_plan_id or from_lsn is required"):
+        client.undo("p", "main", to_lsn=9)
+    assert sent == []
+
+
+def test_undo_by_range_is_unchanged():
+    client, sent = _client({"undone": True})
+    client.undo("p", "main", 4, to_lsn=9, actor="agent")
+    assert sent == [
+        (
+            "POST",
+            "http://argon.test/api/v1/projects/p/branches/main/undo",
+            {"from_lsn": 4, "to_lsn": 9, "actor": "agent", "dry_run": False},
+        )
+    ]

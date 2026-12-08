@@ -231,16 +231,36 @@ class ArgonClient:
         self,
         project: str,
         branch: str,
-        from_lsn: int,
+        from_lsn: Optional[int] = None,
         to_lsn: Optional[int] = None,
         actor: Optional[str] = None,
         dry_run: bool = False,
+        *,
+        merge_plan_id: Optional[str] = None,
     ) -> dict:
-        body: dict[str, Any] = {"from_lsn": from_lsn, "dry_run": dry_run}
-        if to_lsn is not None:
-            body["to_lsn"] = to_lsn
-        if actor:
-            body["actor"] = actor
+        """Revert a branch, either an LSN range or an applied merge plan.
+
+        ``merge_plan_id`` reverts exactly what that applied plan changed, the
+        SDK equivalent of ``argon undo --merge <plan>``; it cannot be combined
+        with ``from_lsn``, ``to_lsn`` or ``actor``. Without a plan, pass
+        ``from_lsn`` (optionally ``to_lsn`` and ``actor``) to revert a range.
+        The server refuses both malformed forms with a 400, so they raise
+        ``ValueError`` here before a request is sent.
+        """
+        if merge_plan_id is not None:
+            if from_lsn is not None or to_lsn is not None or actor:
+                raise ValueError(
+                    "merge_plan_id cannot be combined with from_lsn, to_lsn or actor"
+                )
+            body: dict[str, Any] = {"merge_plan_id": merge_plan_id, "dry_run": dry_run}
+        else:
+            if from_lsn is None:
+                raise ValueError("either merge_plan_id or from_lsn is required")
+            body = {"from_lsn": from_lsn, "dry_run": dry_run}
+            if to_lsn is not None:
+                body["to_lsn"] = to_lsn
+            if actor:
+                body["actor"] = actor
         return self._call("POST", f"/projects/{project}/branches/{branch}/undo", body)
 
     def snapshot(self, project: str, branch: str) -> dict:
