@@ -247,6 +247,72 @@ def test_merge_plan_encodes_plan_id():
     assert sent[0][1] == "http://argon.test/api/v1/merge-plans/a%2Fb%231"
 
 
+def test_older_methods_encode_path_segments():
+    client, sent = _client(
+        {"entries": [], "has_more": False, "connection_string": "mongodb://h/db"}
+    )
+    client.delete_branch("my/proj", "exp#2")
+    client.release("p", "a?b")
+    client.diff("p 1", "feat/x y")
+    client.entries("p", "exp#2")
+    client.checkout("my/proj", "exp#2")
+    assert sent[0][:2] == (
+        "DELETE", "http://argon.test/api/v1/projects/my%2Fproj/branches/exp%232"
+    )
+    assert sent[1][:2] == (
+        "POST", "http://argon.test/api/v1/projects/p/branches/a%3Fb/release"
+    )
+    assert sent[2][:2] == (
+        "GET", "http://argon.test/api/v1/projects/p%201/branches/feat%2Fx%20y/diff"
+    )
+    assert sent[3][1].startswith(
+        "http://argon.test/api/v1/projects/p/branches/exp%232/entries?"
+    )
+    assert sent[4][:2] == (
+        "POST", "http://argon.test/api/v1/projects/my%2Fproj/branches/exp%232/checkout"
+    )
+
+
+REPLY_EVERYTHING = {
+    "branch": "sb",
+    "connection_string": "mongodb://u:p@h/argon_br_1?authSource=argon_br_1",
+    "expires_at": None,
+    "forked_from": "main",
+    "branches": [],
+    "pins": [],
+    "sandboxes": [],
+    "plans": [],
+    "entries": [],
+    "has_more": False,
+    "kept": True,
+}
+
+
+def test_every_project_segment_method_encodes():
+    calls = [
+        ("list_branches", ("p#1",), "projects/p%231/branches"),
+        ("branch_info", ("p#1", "b?2"), "projects/p%231/branches/b%3F2"),
+        ("create_branch", ("p#1", "b2"), "projects/p%231/branches"),
+        ("checkout", ("p#1", "b?2"), "projects/p%231/branches/b%3F2/checkout"),
+        ("list_sandboxes", ("p#1",), "projects/p%231/sandboxes"),
+        ("sandbox_from_pin", ("p#1", "pin#2"), "projects/p%231/pins/pin%232/sandboxes"),
+        ("list_pins", ("p#1",), "projects/p%231/pins"),
+        ("delete_pin", ("p#1", "a/b"), "projects/p%231/pins/a%2Fb"),
+        ("merge_preview", ("p#1", "b?2"), "projects/p%231/branches/b%3F2/merge-preview"),
+        ("merge_apply", ("a/b#1",), "merge-plans/a%2Fb%231/apply"),
+        ("snapshot", ("p#1", "b?2"), "projects/p%231/branches/b%3F2/snapshots"),
+        ("time_travel_info", ("p#1", "b?2"), "projects/p%231/branches/b%3F2/time-travel"),
+        ("undo", ("p#1", "b?2", 5), "projects/p%231/branches/b%3F2/undo"),
+        ("entries", ("p#1", "b?2"), "projects/p%231/branches/b%3F2/entries?"),
+        ("extend_sandbox", ("p#1", "b?2", 5), "projects/p%231/sandboxes/b%3F2/extend"),
+        ("keep_sandbox", ("p#1", "b?2"), "projects/p%231/sandboxes/b%3F2/keep"),
+    ]
+    for name, args, expected in calls:
+        client, sent = _client(dict(REPLY_EVERYTHING))
+        getattr(client, name)(*args)
+        assert expected in sent[0][1], (name, sent[0][1])
+
+
 @pytest.mark.parametrize(("timestamp", "microsecond", "offset_hours"), [
     ("2026-12-03T22:25:59.003670843Z", 3670, 0),
     ("2026-12-03T22:25:59.003670Z", 3670, 0),
