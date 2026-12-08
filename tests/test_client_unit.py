@@ -2,6 +2,7 @@
 
 import datetime
 import json
+from urllib.parse import urlsplit
 
 import pytest
 
@@ -273,6 +274,24 @@ def test_older_methods_encode_path_segments():
     )
 
 
+def test_sandbox_keeps_the_raw_project_and_encodes_it_once():
+    client, sent = _client(dict(REPLY_EVERYTHING))
+    sandbox = client.create_sandbox("p 1")
+    sandbox.discard()
+    assert [urlsplit(url).path for _, url, _ in sent] == [
+        "/api/v1/projects/p%201/sandboxes",
+        "/api/v1/projects/p%201/branches/sb",
+    ]
+
+    client, sent = _client(dict(REPLY_EVERYTHING))
+    sandbox = client.sandbox_from_pin("p#1", "pin/2")
+    sandbox.keep()
+    assert [urlsplit(url).path for _, url, _ in sent] == [
+        "/api/v1/projects/p%231/pins/pin%2F2/sandboxes",
+        "/api/v1/projects/p%231/sandboxes/sb/keep",
+    ]
+
+
 REPLY_EVERYTHING = {
     "branch": "sb",
     "connection_string": "mongodb://u:p@h/argon_br_1?authSource=argon_br_1",
@@ -303,14 +322,15 @@ def test_every_project_segment_method_encodes():
         ("snapshot", ("p#1", "b?2"), "projects/p%231/branches/b%3F2/snapshots"),
         ("time_travel_info", ("p#1", "b?2"), "projects/p%231/branches/b%3F2/time-travel"),
         ("undo", ("p#1", "b?2", 5), "projects/p%231/branches/b%3F2/undo"),
-        ("entries", ("p#1", "b?2"), "projects/p%231/branches/b%3F2/entries?"),
+        ("entries", ("p#1", "b?2"), "projects/p%231/branches/b%3F2/entries"),
         ("extend_sandbox", ("p#1", "b?2", 5), "projects/p%231/sandboxes/b%3F2/extend"),
         ("keep_sandbox", ("p#1", "b?2"), "projects/p%231/sandboxes/b%3F2/keep"),
     ]
     for name, args, expected in calls:
         client, sent = _client(dict(REPLY_EVERYTHING))
         getattr(client, name)(*args)
-        assert expected in sent[0][1], (name, sent[0][1])
+        url = sent[0][1]
+        assert urlsplit(url).path == "/api/v1/" + expected, (name, url)
 
 
 @pytest.mark.parametrize(("timestamp", "microsecond", "offset_hours"), [
